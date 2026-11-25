@@ -544,6 +544,9 @@ static void ve2_sched_start_context(struct ve2_scheduler *sched, struct amdxdna_
 	if (ret)
 		goto fail;
 
+	/* Clear stale ctx_switch_req so this start isn't mistaken for an unacknowledged switch. */
+	ve2_clear_context_switch_req(mgmtctx);
+
 	ve2_sched_publish_active_ctx(sched, hwctx);
 
 	mutex_unlock(&mgmtctx->ctx_lock);
@@ -1047,6 +1050,9 @@ static void ve2_irq_handler(u32 partition_id, void *priv)
 	 * pending, so both must re-arm the scheduler here.
 	 */
 	if (misc_fault) {
+		queue_work(sched->wq, &sched->sched_work);
+	} else if (boundary) {
+		/* Reaping confirmed jobs surfaced a different-context head job */
 		queue_work(sched->wq, &sched->sched_work);
 	} else if (boundary) {
 		/* Reaping confirmed jobs surfaced a different-context head job */
