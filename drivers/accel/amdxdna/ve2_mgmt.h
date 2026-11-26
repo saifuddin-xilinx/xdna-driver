@@ -57,10 +57,6 @@ struct ve2_scheduler {
 
 	/* Back-pointer */
 	struct amdxdna_mgmtctx		*mgmtctx;
-
-	/* Statistics */
-	atomic64_t			total_jobs;
-	atomic64_t			total_switches;
 };
 
 struct amdxdna_mgmtctx {

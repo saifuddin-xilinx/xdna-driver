@@ -488,7 +488,6 @@ struct cert_status {
 	u32 completion_status;  /* Bits: COMPLETION_STATUS_DONE(1) */
 	bool is_idle;           /* CERT sleeping, queue empty */
 	bool queue_not_empty;   /* CERT processing or queue has work */
-	bool completion_done;   /* Command completion available */
 };
 
 static void ve2_read_cert_status(struct amdxdna_mgmtctx *mgmtctx, struct cert_status *status)
@@ -510,7 +509,6 @@ static void ve2_read_cert_status(struct amdxdna_mgmtctx *mgmtctx, struct cert_st
 	/* Decode status bits */
 	status->is_idle = (status->cert_idle_status & CERT_IS_IDLE) != 0;
 	status->queue_not_empty = (status->cert_idle_status & HSA_QUEUE_NOT_EMPTY) != 0;
-	status->completion_done = (status->completion_status & COMPLETION_STATUS_DONE) != 0;
 }
 
 /* Caller holds ctx_lock; publish before ringing the doorbell so a racing IRQ sees it. */
@@ -544,7 +542,7 @@ static void ve2_sched_start_context(struct ve2_scheduler *sched, struct amdxdna_
 	if (ret)
 		goto fail;
 
-	/* Clear stale ctx_switch_req so this start isn't mistaken for an unacknowledged switch. */
+	/* Clear any stale ctx_switch_req */
 	ve2_clear_context_switch_req(mgmtctx);
 
 	ve2_sched_publish_active_ctx(sched, hwctx);
@@ -600,6 +598,9 @@ static bool ve2_sched_switch_context(struct ve2_scheduler *sched, struct amdxdna
 	return true;
 
 fail:
+	/* Switch will never complete; clear state describing it */
+	mgmtctx->active_ctx = NULL;
+	sched->ctx_switch_requested = false;
 	mutex_unlock(&mgmtctx->ctx_lock);
 	ve2_sched_handshake_init_failed(sched, hwctx, ret);
 
@@ -831,6 +832,11 @@ static void ve2_sched_work_drm(struct work_struct *work)
 
 	/* First job from different context - request switch, don't preempt */
 	mutex_lock(&mgmtctx->ctx_lock);
+	if (!mgmtctx->active_ctx) {
+		/* Destroyed concurrently; nothing to switch away from */
+		mutex_unlock(&mgmtctx->ctx_lock);
+		return;
+	}
 	ve2_request_context_switch(mgmtctx);
 	/*
 	 * Set the flag before ringing the doorbell, both under
@@ -857,9 +863,6 @@ static int ve2_scheduler_init(struct amdxdna_mgmtctx *mgmtctx)
 
 	sched->ctx_switch_requested = false;
 	sched->mgmtctx = mgmtctx;
-
-	atomic64_set(&sched->total_jobs, 0);
-	atomic64_set(&sched->total_switches, 0);
 
 	/* Ordered: one workqueue per partition, jobs run in submission order. */
 	snprintf(wq_name, sizeof(wq_name), "ve2_sched_%u", mgmtctx->start_col);
@@ -1024,7 +1027,7 @@ static void ve2_irq_handler(u32 partition_id, void *priv)
 
 	boundary = ve2_sched_reap_confirmed(sched, active_ctx, read_index);
 
-	/* Latch before waking waiters: check_read_index() tests misc_intrpt_flag. */
+	/* Latch misc_intrpt_flag before waking, or a waiter can miss it and sleep forever */
 	misc_fault = ve2_check_misc_interrupt(mgmtctx);
 
 	/* Wake waiters for completed commands */
@@ -1032,6 +1035,7 @@ static void ve2_irq_handler(u32 partition_id, void *priv)
 	if (vp)
 		wake_up_interruptible_all(&vp->waitq);
 
+	/* Publish completions for threads not blocked in ve2_cmd_wait() (poll mode) */
 	ve2_hwctx_queue_completion(active_ctx);
 
 	get_ctx_write_index(active_ctx, &write_index);
@@ -1052,10 +1056,7 @@ static void ve2_irq_handler(u32 partition_id, void *priv)
 	if (misc_fault) {
 		queue_work(sched->wq, &sched->sched_work);
 	} else if (boundary) {
-		/* Reaping confirmed jobs surfaced a different-context head job */
-		queue_work(sched->wq, &sched->sched_work);
-	} else if (boundary) {
-		/* Reaping confirmed jobs surfaced a different-context head job */
+		/* Reap surfaced a different-context job */
 		queue_work(sched->wq, &sched->sched_work);
 	} else if (sched->ctx_switch_requested && (cert_status.is_idle || cert_status.queue_not_empty)) {
 		/* CERT responded to our context switch request */
@@ -1635,6 +1636,11 @@ int ve2_mgmt_destroy_partition(struct amdxdna_hwctx *hwctx)
 	}
 
 	if (release_aie_part) {
+		/* Stop the scheduler before touching aie_dev: a racing IRQ may have
+		 * queued sched_work after we cleared active_ctx above.
+		 */
+		ve2_scheduler_fini(mgmtctx);
+
 		ve2_clear_partition_handshake(mgmtctx, hwctx);
 
 		ve2_aie_unregister_error_cb(mgmtctx->aie_dev);
