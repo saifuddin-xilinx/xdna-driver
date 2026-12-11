@@ -5,6 +5,11 @@
 
 ROOT := $(src)
 
+# Define AMDXDNA_AUX when building for auxiliary bus
+ifeq ($(OFT_CONFIG_AMDXDNA_AUX),y)
+ccflags-y += -DAMDXDNA_AUX
+endif
+
 ccflags-y += -I$(ROOT)/
 # uAPI - use -iquote to prioritize local header over in-tree kernel header
 ccflags-y += -iquote$(ROOT)/../../../include/uapi

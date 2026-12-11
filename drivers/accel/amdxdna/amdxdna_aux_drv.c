@@ -25,6 +25,15 @@
 #include "amdxdna_debugfs.h"
 #include "amdxdna_pci_drv.h"
 
+/*
+ * Normally supplied via -DMODULE_VER_STR by this driver's own out-of-tree
+ * Makefile (CFLAGS_MODULE) or by CMake/DKMS; default it here so plain in-tree
+ * kernel builds (make M=..., or a full tree build) don't fail to compile.
+ */
+#ifndef MODULE_VER_STR
+#define MODULE_VER_STR "unknown"
+#endif
+
 static void amdxdna_aux_release(struct drm_device *drm, void *res)
 {
 	struct amdxdna_dev *xdna = res;
@@ -149,6 +158,10 @@ static const struct auxiliary_device_id amdxdna_aux_id_table[] = {
 		.name = "xilinx_aie.amdxdna",
 		.driver_data = (kernel_ulong_t)&dev_ve2_info,
 	},
+	{
+		.name = "amd_aie.amdxdna",
+		.driver_data = (kernel_ulong_t)&dev_ve2_info,
+	},
 	{}
 };
 
@@ -195,7 +208,7 @@ static int amdxdna_aux_probe(struct auxiliary_device *auxdev,
 		struct device_node *mem_node;
 		int idx = 0;
 
-		XDNA_INFO(xdna, "aux dev of_node: %pOF, parent (%s) of_node: %pOF",
+		XDNA_DBG(xdna, "aux dev of_node: %pOF, parent (%s) of_node: %pOF",
 			  dev->of_node,
 			  dev->parent ? dev_name(dev->parent) : "none",
 			  parent_of_node);
@@ -204,26 +217,26 @@ static int amdxdna_aux_probe(struct auxiliary_device *auxdev,
 			while ((mem_node = of_parse_phandle(parent_of_node, "memory-region", idx))) {
 				const char *status;
 
-				XDNA_INFO(xdna, "memory-region[%d]: %pOF", idx, mem_node);
+				XDNA_DBG(xdna, "memory-region[%d]: %pOF", idx, mem_node);
 				if (of_property_read_string(mem_node, "status", &status))
 					status = "okay";
-				XDNA_INFO(xdna, "  status: %s", status);
+				XDNA_DBG(xdna, "  status: %s", status);
 				if (of_property_present(mem_node, "compatible")) {
 					const char *compat;
 
 					of_property_read_string(mem_node, "compatible", &compat);
-					XDNA_INFO(xdna, "  compatible: %s", compat);
+					XDNA_DBG(xdna, "  compatible: %s", compat);
 				}
 				of_node_put(mem_node);
 				idx++;
 			}
 			if (idx == 0)
-				XDNA_WARN(xdna, "No memory-region phandles in parent DT node %pOF — CMA nodes will not be initialized",
+				XDNA_DBG(xdna, "No memory-region phandles in parent DT node %pOF — CMA nodes will not be initialized",
 					  parent_of_node);
 			else
-				XDNA_INFO(xdna, "Found %d memory-region node(s) in parent DT node", idx);
+				XDNA_DBG(xdna, "Found %d memory-region node(s) in parent DT node", idx);
 		} else {
-			XDNA_WARN(xdna, "Parent device has no DT of_node — cannot parse memory-region for CMA init");
+			XDNA_DBG(xdna, "Parent device has no DT of_node — cannot parse memory-region for CMA init");
 		}
 	}
 

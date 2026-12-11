@@ -82,7 +82,7 @@ static int ve2_load_fw(struct amdxdna_dev_hdl *xdna_hdl)
 	memcpy(buf, fw->data, fw->size);
 	release_firmware(fw);
 
-	xaie_dev = ve2_aie_partition_request(0, 0, NULL, NULL, &partition_id);
+	xaie_dev = ve2_aie_partition_request(xdna, 0, 0, NULL, NULL, &partition_id);
 	if (IS_ERR(xaie_dev)) {
 		ret = PTR_ERR(xaie_dev);
 		XDNA_ERR(xdna, "aie partition request failed: %d", ret);
@@ -101,15 +101,15 @@ static int ve2_load_fw(struct amdxdna_dev_hdl *xdna_hdl)
 		XDNA_ERR(xdna, "aie load cert broadcast failed %d", ret);
 		goto teardown;
 	}
-	XDNA_INFO(xdna, "aie load cert broadcast complete");
+	XDNA_DBG(xdna, "aie load cert broadcast complete");
 
 	ret = ve2_store_firmware_version(&xdna_hdl->fw_version, xaie_dev);
 	if (ret < 0) {
 		XDNA_ERR(xdna, "cert status read failed with err %d", ret);
 		goto teardown;
 	}
-	XDNA_INFO(xdna, "CERT major: %d", xdna_hdl->fw_version.major);
-	XDNA_INFO(xdna, "CERT minor: %d", xdna_hdl->fw_version.minor);
+	XDNA_DBG(xdna, "CERT major: %d", xdna_hdl->fw_version.major);
+	XDNA_DBG(xdna, "CERT minor: %d", xdna_hdl->fw_version.minor);
 
 teardown:
 	ve2_aie_partition_teardown(xaie_dev);
@@ -242,7 +242,7 @@ static int ve2_cma_mem_region_init(struct amdxdna_dev *xdna, struct device_node 
 
 	num_regions = of_count_phandle_with_args(aie_np, "memory-region", NULL);
 	if (num_regions <= 0 || num_regions > MAX_MEM_REGIONS) {
-		XDNA_INFO(xdna, "memory-region count=%d (expected 1..%d), skip CMA init",
+		XDNA_DBG(xdna, "memory-region count=%d (expected 1..%d), skip CMA init",
 			  num_regions, MAX_MEM_REGIONS);
 		return -EINVAL;
 	}
@@ -499,7 +499,7 @@ int ve2_probe(struct amdxdna_dev *xdna, struct amdxdna_dev_hdl *hdl)
 	struct init_config xrs_cfg = { };
 	int ret;
 
-	ret = ve2_aie_get_device_info(&hdl->aie_dev_info);
+	ret = ve2_aie_get_device_info(xdna, &hdl->aie_dev_info);
 	if (ret) {
 		if (ret == -ENODEV) {
 			XDNA_INFO(xdna, "AIE device not ready yet, deferring probe");
@@ -509,7 +509,7 @@ int ve2_probe(struct amdxdna_dev *xdna, struct amdxdna_dev_hdl *hdl)
 		return ret;
 	}
 
-	XDNA_INFO(xdna, "AIE device: %u columns, %u rows",
+	XDNA_DBG(xdna, "AIE device: %u columns, %u rows",
 		  hdl->aie_dev_info.cols, hdl->aie_dev_info.rows);
 
 	/*
@@ -520,7 +520,7 @@ int ve2_probe(struct amdxdna_dev *xdna, struct amdxdna_dev_hdl *hdl)
 		hdl->hwctx_limit = ve2_hwctx_limit;
 	else
 		hdl->hwctx_limit = hdl->priv->hwctx_limit;
-	XDNA_INFO(xdna, "Maximum limit %u hardware context(s)", hdl->hwctx_limit);
+	XDNA_DBG(xdna, "Maximum limit %u hardware context(s)", hdl->hwctx_limit);
 
 	xrs_cfg.ddev = &xdna->ddev;
 	xrs_cfg.total_col = hdl->aie_dev_info.cols;
@@ -569,9 +569,9 @@ int ve2_probe(struct amdxdna_dev *xdna, struct amdxdna_dev_hdl *hdl)
 		return ret;
 	}
 	if (hdl->priv && hdl->priv->fw_path)
-		XDNA_INFO(xdna, "aie fw load %s completed", hdl->priv->fw_path);
+		XDNA_DBG(xdna, "aie fw load %s completed", hdl->priv->fw_path);
 	else
-		XDNA_INFO(xdna, "aie fw load completed");
+		XDNA_DBG(xdna, "aie fw load completed");
 
 	return 0;
 }
@@ -626,13 +626,13 @@ static int ve2_aux_init(struct amdxdna_dev *xdna)
 			 * otherwise hand contexts a mem_bitmap naming banks
 			 * that have no device behind them.
 			 */
-			XDNA_INFO(xdna, "CMA mem region init failed (%d), using default CMA", ret);
+			XDNA_DBG(xdna, "CMA mem region init failed (%d), using default CMA", ret);
 		} else {
 			ret = ve2_parse_mem_topology(xdna, aie_np);
 			if (ret == -ENOENT)
-				XDNA_INFO(xdna, "No aie-mem-topology in DT, using default CMA");
+				XDNA_DBG(xdna, "No aie-mem-topology in DT, using default CMA");
 			else if (ret)
-				XDNA_INFO(xdna, "mem topology parse failed (%d), using default CMA",
+				XDNA_DBG(xdna, "mem topology parse failed (%d), using default CMA",
 					  ret);
 		}
 	} else {

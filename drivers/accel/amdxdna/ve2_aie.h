@@ -11,6 +11,7 @@
 #include <linux/device.h>
 #include <linux/dma-mapping.h>
 #include <linux/types.h>
+#include "amdxdna_drv.h"
 
 struct ve2_aie_device_info {
 	u16 cols;
@@ -70,8 +71,9 @@ struct ve2_aie_errors {
 typedef void (*ve2_aie_event_cb_fn)(u32 partition_id, void *priv);
 typedef void (*ve2_aie_error_cb_fn)(void *priv);
 
-int ve2_aie_get_device_info(struct ve2_aie_device_info *info);
-struct device *ve2_aie_partition_request(u32 start_col, u32 num_col,
+int ve2_aie_get_device_info(struct amdxdna_dev *xdna, struct ve2_aie_device_info *info);
+struct device *ve2_aie_partition_request(struct amdxdna_dev *xdna,
+					 u32 start_col, u32 num_col,
 					 ve2_aie_event_cb_fn event_cb,
 					 void *event_priv, u32 *partition_id);
 void ve2_aie_partition_release(struct device *aie_dev);

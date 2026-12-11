@@ -26,7 +26,7 @@
 #include "ve2_hwctx.h"
 #include "ve2_mgmt.h"
 
-int enable_polling;
+int enable_polling = 1;
 module_param(enable_polling, int, 0644);
 MODULE_PARM_DESC(enable_polling, "Enables host-queue polling timer mode. Polling mode disabled by default.");
 
