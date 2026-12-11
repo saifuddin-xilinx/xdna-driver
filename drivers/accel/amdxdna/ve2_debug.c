@@ -600,7 +600,7 @@ static struct device *ve2_get_clock_aie_dev(struct amdxdna_dev *xdna, bool *temp
 			return hdl->ve2_mgmtctx[i].aie_dev;
 	}
 
-	aie_dev = ve2_aie_partition_request(0, VE2_MIN_COL_SUPPORT, NULL, NULL, NULL);
+	aie_dev = ve2_aie_partition_request(xdna, 0, VE2_MIN_COL_SUPPORT, NULL, NULL, NULL);
 	if (IS_ERR(aie_dev)) {
 		XDNA_ERR(xdna, "Failed to request temporary AIE partition: %ld",
 			 PTR_ERR(aie_dev));

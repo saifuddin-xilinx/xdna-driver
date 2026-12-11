@@ -83,6 +83,10 @@ static void amdxdna_cmabuf_release(struct dma_buf *dbuf)
 	dbuf->priv = NULL;
 }
 
+/* Dummy vm_operations_struct to prevent vma_is_anonymous() from returning true */
+static const struct vm_operations_struct amdxdna_cma_vm_ops = {
+};
+
 static int amdxdna_cmabuf_mmap(struct dma_buf *dbuf, struct vm_area_struct *vma)
 {
 	struct amdxdna_cmabuf_priv *cmabuf = dbuf->priv;
@@ -93,6 +97,9 @@ static int amdxdna_cmabuf_mmap(struct dma_buf *dbuf, struct vm_area_struct *vma)
 		return -EINVAL;
 
 	vm_flags_set(vma, VM_DONTEXPAND | VM_DONTDUMP);
+
+	/* Set vm_ops to prevent vma_is_anonymous() from returning true (kernel 7.2 check) */
+	vma->vm_ops = &amdxdna_cma_vm_ops;
 
 	if (cmabuf->cpu_cacheable) {
 		vma->vm_page_prot = vm_get_page_prot(vma->vm_flags);

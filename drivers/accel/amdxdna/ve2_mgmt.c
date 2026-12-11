@@ -1396,7 +1396,7 @@ static int ve2_create_mgmt_partition(struct amdxdna_dev *xdna, struct amdxdna_hw
 		if (ret)
 			return ret;
 
-		aie_dev = ve2_aie_partition_request(start_col, num_col, ve2_irq_handler,
+		aie_dev = ve2_aie_partition_request(xdna, start_col, num_col, ve2_irq_handler,
 						    mgmtctx, &mgmtctx->partition_id);
 		if (IS_ERR(aie_dev)) {
 			ret = PTR_ERR(aie_dev);
