@@ -28,7 +28,7 @@
 
 int enable_polling = 1;
 module_param(enable_polling, int, 0644);
-MODULE_PARM_DESC(enable_polling, "Enables host-queue polling timer mode. Polling mode disabled by default.");
+MODULE_PARM_DESC(enable_polling, "Enable pure host-queue polling mode (no AIE completion interrupt registered; periodic timer only). Enabled by default on this backend, which has no completion-interrupt wiring.");
 
 int ve2_perf_optimization;
 module_param(ve2_perf_optimization, int, 0644);

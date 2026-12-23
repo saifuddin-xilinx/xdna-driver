@@ -330,6 +330,9 @@ int ve2_xrs_request(struct amdxdna_dev *xdna, struct amdxdna_hwctx *hwctx)
 	if (!vp || !hdl || !xrs)
 		return -EINVAL;
 
+	XDNA_INFO(xdna, "xrs_request hwctx=%u (pid %d): entry num_tiles=%u",
+		  hwctx->id, hwctx->client->pid, hwctx->num_tiles);
+
 	/*
 	 * Determine the partition width (honouring the partition_size test
 	 * override) before building the candidate start-column list, then let
@@ -341,9 +344,13 @@ int ve2_xrs_request(struct amdxdna_dev *xdna, struct amdxdna_hwctx *hwctx)
 	if (ret)
 		return ret;
 
+	XDNA_INFO(xdna, "xrs_request hwctx=%u: col_list built (num_col=%u), taking xrs_lock",
+		  hwctx->id, hwctx->num_col);
 	mutex_lock(&xrs->xrs_lock);
 	ret = amdxdna_alloc_resource(hwctx, &create_aie_part);
 	mutex_unlock(&xrs->xrs_lock);
+	XDNA_INFO(xdna, "xrs_request hwctx=%u: alloc_resource done ret=%d create_aie_part=%d",
+		  hwctx->id, ret, create_aie_part);
 	kfree(hwctx->col_list);
 	hwctx->col_list = NULL;
 	if (ret) {
@@ -352,6 +359,8 @@ int ve2_xrs_request(struct amdxdna_dev *xdna, struct amdxdna_hwctx *hwctx)
 	}
 
 	ret = ve2_create_mgmt_partition(xdna, hwctx, create_aie_part);
+	XDNA_INFO(xdna, "xrs_request hwctx=%u: create_mgmt_partition done ret=%d",
+		  hwctx->id, ret);
 	if (ret) {
 		XDNA_ERR(xdna, "Creating AIE partition failed, ret %d", ret);
 		mutex_lock(&xrs->xrs_lock);
@@ -412,6 +421,8 @@ static int ve2_mgmt_handshake_init(struct amdxdna_mgmtctx *mgmtctx,
 	else
 		init_mode = VE2_AIE_INIT_RUNTIME_PERF;
 
+	XDNA_INFO(xdna, "hwctx=%p id=%d start_col=%u num_col=%u: partition init starting",
+		  hwctx, hwctx->id, mgmtctx->start_col, num_col);
 	trace_xdna_partition_init_start(hwctx->name, hwctx->id, mgmtctx->start_col, num_col);
 	ret = ve2_aie_partition_initialize(mgmtctx->aie_dev, init_mode, hs_data, num_col);
 	trace_xdna_partition_init_done(hwctx->name, hwctx->id, mgmtctx->start_col, num_col, ret);
@@ -419,17 +430,20 @@ static int ve2_mgmt_handshake_init(struct amdxdna_mgmtctx *mgmtctx,
 		XDNA_ERR(xdna, "aie partition init failed: %d", ret);
 		goto release_hs_data;
 	}
+	XDNA_INFO(xdna, "hwctx=%p id=%d: partition init done, ret=%d", hwctx, hwctx->id, ret);
 
 	/*
 	 * Refresh host_time_high/low now that the (slow) partition init has
 	 * completed, so CERT reads an up-to-date value as soon as it wakes up.
 	 */
 	ve2_cert_update_host_time(mgmtctx, num_col);
+	XDNA_INFO(xdna, "hwctx=%p id=%d: host_time updated, waking lead UC", hwctx, hwctx->id);
 
 	/* Wake up the lead UC only */
 	ret = ve2_aie_partition_wake_lead_uc(mgmtctx->aie_dev);
 	if (ret)
 		goto release_hs_data;
+	XDNA_INFO(xdna, "hwctx=%p id=%d: lead UC wake done, ret=%d", hwctx, hwctx->id, ret);
 
 	vp->handshake_initialized = true;
 	/*
@@ -791,7 +805,11 @@ static void ve2_sched_work_drm(struct work_struct *work)
 		 * On first use, handshake is uninitialized - program it now.
 		 * No CERT idle check needed: CERT is waiting for handshake init.
 		 */
+		XDNA_INFO(mgmtctx->xdna, "sched_work col=%u: case1 start_context hwctx=%u",
+			  mgmtctx->start_col, hwctx->id);
 		ve2_sched_start_context(sched, hwctx);
+		XDNA_INFO(mgmtctx->xdna, "sched_work col=%u: case1 start_context returned",
+			  mgmtctx->start_col);
 		return;
 	}
 
@@ -807,9 +825,13 @@ static void ve2_sched_work_drm(struct work_struct *work)
 		 * Excluded while a switch is pending: CERT is waiting on the switch
 		 * ack, not a plain doorbell.
 		 */
+		XDNA_INFO(mgmtctx->xdna, "sched_work col=%u: case2 notify same ctx hwctx=%u",
+			  mgmtctx->start_col, hwctx->id);
 		mutex_lock(&mgmtctx->ctx_lock);
 		notify_fw_cmd_ready(mgmtctx);
 		mutex_unlock(&mgmtctx->ctx_lock);
+		XDNA_INFO(mgmtctx->xdna, "sched_work col=%u: case2 notify returned",
+			  mgmtctx->start_col);
 		return;
 	}
 
@@ -825,8 +847,15 @@ static void ve2_sched_work_drm(struct work_struct *work)
 		 * now; it will not come back on its own.
 		 */
 		ve2_read_cert_status(mgmtctx, &cert_status);
-		if (cert_status.is_idle || cert_status.queue_not_empty)
+		if (cert_status.is_idle || cert_status.queue_not_empty) {
+			XDNA_INFO(mgmtctx->xdna,
+				  "sched_work col=%u: case3 switch_context hwctx=%u (idle=%d qne=%d)",
+				  mgmtctx->start_col, hwctx->id, cert_status.is_idle,
+				  cert_status.queue_not_empty);
 			ve2_sched_switch_context(sched, hwctx);
+			XDNA_INFO(mgmtctx->xdna, "sched_work col=%u: case3 switch_context returned",
+				  mgmtctx->start_col);
+		}
 		return;
 	}
 
@@ -837,6 +866,8 @@ static void ve2_sched_work_drm(struct work_struct *work)
 		mutex_unlock(&mgmtctx->ctx_lock);
 		return;
 	}
+	XDNA_INFO(mgmtctx->xdna, "sched_work col=%u: case3 request_context_switch hwctx=%u",
+		  mgmtctx->start_col, hwctx->id);
 	ve2_request_context_switch(mgmtctx);
 	/*
 	 * Set the flag before ringing the doorbell, both under
@@ -849,6 +880,8 @@ static void ve2_sched_work_drm(struct work_struct *work)
 	sched->ctx_switch_requested = true;
 	notify_fw_cmd_ready(mgmtctx);
 	mutex_unlock(&mgmtctx->ctx_lock);
+	XDNA_INFO(mgmtctx->xdna, "sched_work col=%u: case3 request_context_switch returned",
+		  mgmtctx->start_col);
 	/* Leave job in queue - will switch when CERT halts */
 }
 
@@ -1450,8 +1483,21 @@ static int ve2_create_mgmt_partition(struct amdxdna_dev *xdna, struct amdxdna_hw
 		if (ret)
 			return ret;
 
-		aie_dev = ve2_aie_partition_request(xdna, start_col, num_col, ve2_irq_handler,
-						    mgmtctx, &mgmtctx->partition_id);
+		/*
+		 * Pure polling mode: do not register the AIE completion
+		 * interrupt at all, so the periodic poll timer in
+		 * ve2_hwctx.c is the only completion-wake source. On this
+		 * backend (USING_AMD_AIE), ve2_aie_partition_request()
+		 * currently drops event_cb/event_priv unconditionally (no
+		 * interrupt wiring exists yet), so this is a no-op today --
+		 * kept for parity with the xilinx-ai-engine backend and to
+		 * take effect automatically if amd-ai-engine ever gains
+		 * completion-interrupt support.
+		 */
+		aie_dev = ve2_aie_partition_request(xdna, start_col, num_col,
+						    enable_polling ? NULL : ve2_irq_handler,
+						    enable_polling ? NULL : mgmtctx,
+						    &mgmtctx->partition_id);
 		if (IS_ERR(aie_dev)) {
 			ret = PTR_ERR(aie_dev);
 			goto destroy_wq;
